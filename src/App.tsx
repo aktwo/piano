@@ -14,7 +14,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { PianoMicListener } from './audio/pianoMic';
+import { PianoMicListener, rmsToMeterLevel } from './audio/pianoMic';
 import { pianoSynth } from './audio/pianoSynth';
 import { GuideView } from './components/GuideView';
 import { ImportView } from './components/ImportView';
@@ -98,7 +98,7 @@ export default function App() {
 
   // Ensure active song always resolves safely even if a custom song was deleted
   const activeSong = useMemo(() => {
-    return allSongs.find((s) => s.id === prefs.activeSongId) || BUILT_IN_SONGS[1] || BUILT_IN_SONGS[0];
+    return allSongs.find((s) => s.id === prefs.activeSongId) || BUILT_IN_SONGS[0];
   }, [allSongs, prefs.activeSongId]);
 
   const activeProgress: SongProgress = useMemo(() => {
@@ -320,16 +320,20 @@ export default function App() {
         onTelemetry: (t) => setMicTelemetry(t),
         onNoteOnset: (midi) => evaluatePlayedMidiRef.current(midi, 'mic'),
       },
-      prefs.micSensitivity
+      prefs.micSensitivity,
+      {
+        allowAutoGain: prefs.micBoost,
+        preampGain: prefs.micBoost ? 5.5 : 2.5,
+      }
     );
 
     return () => {
       listener.stop();
       if (micRef.current === listener) micRef.current = null;
     };
-    // Intentionally only start/stop on inputMode switch; sensitivity updates live below
+    // Restart listener when switching input mode or toggling hardware mic boost
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefs.inputMode]);
+  }, [prefs.inputMode, prefs.micBoost]);
 
   useEffect(() => {
     micRef.current?.setSensitivity(prefs.micSensitivity);
@@ -590,8 +594,8 @@ export default function App() {
       if (prefs.activeSongId === songId) {
         setPrefs((prev) => ({
           ...prev,
-          activeSongId: BUILT_IN_SONGS[1].id,
-          tempoBpm: BUILT_IN_SONGS[1].defaultBpm,
+          activeSongId: BUILT_IN_SONGS[0].id,
+          tempoBpm: BUILT_IN_SONGS[0].defaultBpm,
         }));
       }
     },
@@ -961,86 +965,142 @@ export default function App() {
 
               {/* Real Piano Microphone Status & Calibration Strip */}
               {prefs.inputMode === 'mic' && (
-                <div className="rounded-xl bg-parchment-soft border border-parchment-edge px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {micTelemetry.permission === 'active' ? (
-                      <Mic className="h-5 w-5 text-success shrink-0" aria-hidden="true" />
-                    ) : (
-                      <MicOff className="h-5 w-5 text-hint shrink-0" aria-hidden="true" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink truncate">
-                        {micTelemetry.permission === 'requesting'
-                          ? 'Waiting for microphone permission…'
-                          : micTelemetry.permission === 'active'
-                            ? isDemoPlaying
-                              ? 'Paused while demo plays'
-                              : isTestingMicNote
-                                ? 'Play any single key on your piano to test…'
-                                : micTelemetry.detectedMidi !== null
-                                  ? `Hearing ${getNoteInfo(micTelemetry.detectedMidi).fullName} (${Math.round(micTelemetry.detectedFrequency || 0)} Hz)`
-                                  : 'Listening for your piano…'
-                            : 'Microphone not active'}
-                      </p>
-                      {micTelemetry.errorMessage ? (
-                        <p className="text-xs text-hint mt-0.5 leading-snug">
-                          {micTelemetry.errorMessage}
-                        </p>
+                <div className="rounded-xl bg-parchment-soft border border-parchment-edge px-4 py-3 flex flex-col gap-2.5">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {micTelemetry.permission === 'active' ? (
+                        <Mic className="h-5 w-5 text-success shrink-0" aria-hidden="true" />
                       ) : (
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <div className="h-2 w-36 sm:w-44 rounded-full bg-parchment-deep overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-accent transition-all duration-75"
-                              style={{ width: `${Math.min(100, Math.round(micTelemetry.level * 100))}%` }}
-                            />
-                          </div>
-                          <span className="text-xs text-ink-muted tabular-nums">Input level</span>
-                        </div>
+                        <MicOff className="h-5 w-5 text-hint shrink-0" aria-hidden="true" />
                       )}
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink truncate">
+                          {micTelemetry.permission === 'requesting'
+                            ? 'Waiting for microphone permission…'
+                            : micTelemetry.permission === 'active'
+                              ? isDemoPlaying
+                                ? 'Paused while demo plays'
+                                : isTestingMicNote
+                                  ? 'Play any single key on your piano to test…'
+                                  : micTelemetry.detectedMidi !== null
+                                    ? `Hearing ${getNoteInfo(micTelemetry.detectedMidi).fullName} (${Math.round(micTelemetry.detectedFrequency || 0)} Hz)`
+                                    : 'Listening for your piano…'
+                              : 'Microphone not active'}
+                        </p>
+                        {micTelemetry.errorMessage ? (
+                          <p className="text-xs text-hint mt-0.5 leading-snug">
+                            {micTelemetry.errorMessage}
+                          </p>
+                        ) : (
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <div className="relative h-2.5 w-40 sm:w-52 rounded-full bg-parchment-deep overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-accent transition-all duration-75"
+                                style={{ width: `${Math.min(100, Math.round(micTelemetry.level * 100))}%` }}
+                              />
+                              {/* Vertical threshold marker showing when a note triggers */}
+                              <div
+                                className="absolute top-0 bottom-0 w-0.5 bg-ink/75"
+                                style={{
+                                  left: `${Math.min(98, Math.max(2, Math.round(rmsToMeterLevel(prefs.micSensitivity) * 100)))}%`,
+                                }}
+                                title="Trigger threshold"
+                              />
+                            </div>
+                            <span className="text-xs text-ink-muted tabular-nums">
+                              Level {Math.round(micTelemetry.level * 100)}%
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-3 shrink-0">
-                    <div className="flex items-center gap-2">
-                      <label htmlFor="mic-sens" className="text-xs font-medium text-ink-muted whitespace-nowrap">
-                        Sensitivity
-                      </label>
-                      <input
-                        id="mic-sens"
-                        type="range"
-                        min={0.006}
-                        max={0.07}
-                        step={0.002}
-                        value={0.076 - prefs.micSensitivity}
-                        onChange={(e) => {
-                          const inverted = Number(e.target.value);
-                          setPrefs((p) => ({ ...p, micSensitivity: Math.max(0.006, 0.076 - inverted) }));
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <div className="flex items-center gap-2">
+                        <label htmlFor="mic-sens" className="text-xs font-medium text-ink-muted whitespace-nowrap">
+                          Sensitivity
+                        </label>
+                        <input
+                          id="mic-sens"
+                          type="range"
+                          min={0.004}
+                          max={0.08}
+                          step={0.002}
+                          value={0.084 - prefs.micSensitivity}
+                          onChange={(e) => {
+                            const inverted = Number(e.target.value);
+                            setPrefs((p) => ({
+                              ...p,
+                              micSensitivity: Math.max(0.004, Math.min(0.08, 0.084 - inverted)),
+                            }));
+                          }}
+                          className="parlor-slider w-24"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-pressed={prefs.micBoost}
+                        onClick={() => setPrefs((p) => ({ ...p, micBoost: !p.micBoost }))}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                          prefs.micBoost
+                            ? 'bg-wood-surface text-parchment border-wood-surface'
+                            : 'bg-parchment text-ink-muted border-parchment-edge hover:text-ink'
+                        }`}
+                      >
+                        {prefs.micBoost ? 'Mic Boost: On' : 'Mic Boost: Off'}
+                      </button>
+
+                      {micTelemetry.permission !== 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            micRef.current?.stop();
+                            const listener = new PianoMicListener();
+                            micRef.current = listener;
+                            listener.start(
+                              {
+                                onTelemetry: (t) => setMicTelemetry(t),
+                                onNoteOnset: (midi) => evaluatePlayedMidiRef.current(midi, 'mic'),
+                              },
+                              prefs.micSensitivity,
+                              {
+                                allowAutoGain: prefs.micBoost,
+                                preampGain: prefs.micBoost ? 5.5 : 2.5,
+                              }
+                            );
+                          }}
+                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-parchment text-xs font-semibold whitespace-nowrap cursor-pointer"
+                        >
+                          Enable Mic
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={micTelemetry.permission !== 'active'}
+                        onClick={() => {
+                          setIsTestingMicNote(true);
+                          setFeedbackMessage({ tone: 'neutral', text: 'Play one key loudly on your piano to verify the mic.' });
                         }}
-                        className="parlor-slider w-24"
-                      />
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg border border-parchment-edge bg-parchment hover:bg-parchment-soft disabled:opacity-50 text-xs font-semibold text-ink whitespace-nowrap cursor-pointer"
+                      >
+                        Test One Note
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-pressed={prefs.compactKeyboardInMic}
+                        onClick={() => setPrefs((p) => ({ ...p, compactKeyboardInMic: !p.compactKeyboardInMic }))}
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg border border-parchment-edge bg-parchment hover:bg-parchment-soft text-xs font-medium text-ink whitespace-nowrap cursor-pointer"
+                      >
+                        {prefs.compactKeyboardInMic ? 'Taller Keys' : 'Compact Keys'}
+                      </button>
                     </div>
-
-                    <button
-                      type="button"
-                      disabled={micTelemetry.permission !== 'active'}
-                      onClick={() => {
-                        setIsTestingMicNote(true);
-                        setFeedbackMessage({ tone: 'neutral', text: 'Play one key loudly on your piano to verify the mic.' });
-                      }}
-                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-parchment-edge bg-parchment hover:bg-parchment-soft disabled:opacity-50 text-xs font-semibold text-ink whitespace-nowrap cursor-pointer"
-                    >
-                      Test One Note
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={prefs.compactKeyboardInMic}
-                      onClick={() => setPrefs((p) => ({ ...p, compactKeyboardInMic: !p.compactKeyboardInMic }))}
-                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-parchment-edge bg-parchment hover:bg-parchment-soft text-xs font-medium text-ink whitespace-nowrap cursor-pointer"
-                    >
-                      {prefs.compactKeyboardInMic ? 'Taller Keys' : 'Compact Keys'}
-                    </button>
                   </div>
+                  <p className="text-[11px] sm:text-xs text-ink-muted">
+                    iPad tip: Open Control Center while listening and set <strong>Mic Mode</strong> to <strong>Standard</strong> (Voice Isolation filters out piano notes). Slide <strong>Sensitivity</strong> right until the bar crosses the dark tick mark when you play.
+                  </p>
                 </div>
               )}
 
@@ -1152,6 +1212,8 @@ export default function App() {
                 startMidi={keyboardRange.startMidi}
                 endMidi={keyboardRange.endMidi}
                 targetMidis={targetMidis}
+                targetFinger={isDemoPlaying || activeProgress.completed ? null : currentStep?.finger ?? null}
+                showFingers={prefs.showFingers}
                 matchedMidis={matchedMidis}
                 hintMidis={hintMidis}
                 showKeyLabels={prefs.showKeyLabels}

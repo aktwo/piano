@@ -9,7 +9,6 @@ interface PitchResult {
 /**
  * YIN-inspired cumulative mean normalized difference pitch detector.
  * Tuned for acoustic piano fundamentals between C2 (~65 Hz) and C7 (~2093 Hz).
- * Far steadier than zero-crossing or raw FFT peaks on rich piano harmonics.
  */
 function detectPitchYIN(buffer: Float32Array, sampleRate: number, minFreq = 65, maxFreq = 2100): PitchResult | null {
   const halfLen = Math.floor(buffer.length / 2);
@@ -36,8 +35,8 @@ function detectPitchYIN(buffer: Float32Array, sampleRate: number, minFreq = 65, 
     cmndf[lag] = runningSum > 0 ? (diff[lag] * lag) / runningSum : 1;
   }
 
-  // Find the first strong local minimum below the threshold
-  const threshold = 0.16;
+  // Find first strong local minimum below threshold
+  const threshold = 0.2;
   let bestLag = -1;
   for (let lag = minLag; lag <= maxLag; lag++) {
     if (cmndf[lag] < threshold) {
@@ -49,7 +48,7 @@ function detectPitchYIN(buffer: Float32Array, sampleRate: number, minFreq = 65, 
     }
   }
 
-  // Fallback to global minimum if clarity is still decent
+  // Fallback to global minimum if clarity is still usable
   if (bestLag === -1) {
     let minVal = 1;
     for (let lag = minLag; lag <= maxLag; lag++) {
@@ -58,7 +57,7 @@ function detectPitchYIN(buffer: Float32Array, sampleRate: number, minFreq = 65, 
         bestLag = lag;
       }
     }
-    if (minVal > 0.28 || bestLag === -1) return null;
+    if (minVal > 0.42 || bestLag === -1) return null;
   }
 
   // Parabolic interpolation around bestLag for sub-sample frequency precision
@@ -91,6 +90,11 @@ function computeRms(buffer: Float32Array): number {
   return Math.sqrt(sum / buffer.length);
 }
 
+/** Converts preamp-scaled RMS (0..1) into a perceptual 0..1 meter position. */
+export function rmsToMeterLevel(rms: number): number {
+  return Math.min(1, Math.sqrt(Math.max(0, rms)) * 2.15);
+}
+
 export interface PianoMicCallbacks {
   onTelemetry: (telemetry: MicTelemetry) => void;
   onNoteOnset: (midi: number, frequency: number) => void;
@@ -101,13 +105,15 @@ export class PianoMicListener {
   private stream: MediaStream | null = null;
   private analyser: AnalyserNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
+  private preamp: GainNode | null = null;
   private buffer: Float32Array<ArrayBuffer> | null = null;
   private rafId: number | null = null;
   private callbacks: PianoMicCallbacks | null = null;
 
   private permission: MicPermissionState = 'idle';
   private paused = false;
-  private sensitivity = 0.022;
+  private sensitivity = 0.015;
+  private boostGain = 4.0;
 
   // Stability + onset tracking to avoid double-triggering & handle repeated keys (e.g. C -> C)
   private recentMidi: number | null = null;
@@ -119,7 +125,7 @@ export class PianoMicListener {
   private smoothedLevel = 0;
 
   public setSensitivity(threshold: number): void {
-    this.sensitivity = Math.max(0.004, Math.min(0.1, threshold));
+    this.sensitivity = Math.max(0.004, Math.min(0.12, threshold));
   }
 
   public setPaused(paused: boolean): void {
@@ -140,9 +146,14 @@ export class PianoMicListener {
     }
   }
 
-  public async start(callbacks: PianoMicCallbacks, initialSensitivity: number): Promise<boolean> {
+  public async start(
+    callbacks: PianoMicCallbacks,
+    initialSensitivity: number,
+    options?: { allowAutoGain?: boolean; preampGain?: number }
+  ): Promise<boolean> {
     this.callbacks = callbacks;
     this.sensitivity = initialSensitivity;
+    this.boostGain = options?.preampGain ?? 4.0;
 
     if (typeof window === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       this.permission = 'unsupported';
@@ -170,14 +181,16 @@ export class PianoMicListener {
     });
 
     try {
-      // Critical for acoustic piano: disable browser voice processing so Safari doesn't filter sustained notes!
+      // Disable echoCancellation & noiseSuppression so Safari does not treat piano tones as background noise.
+      // allowAutoGain lets iPad hardware boost quiet built-in mic capsules when needed.
+      const useAutoGain = options?.allowAutoGain ?? false;
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: false,
             noiseSuppression: false,
-            autoGainControl: false,
+            autoGainControl: useAutoGain,
             channelCount: 1,
           },
         });
@@ -192,16 +205,23 @@ export class PianoMicListener {
       }
 
       const source = ctx.createMediaStreamSource(stream);
+      const preamp = ctx.createGain();
+      preamp.gain.value = this.boostGain;
+
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 4096;
       analyser.smoothingTimeConstant = 0;
-      source.connect(analyser);
+
+      // IMPORTANT: Never connect to ctx.destination (avoids howling speaker feedback)
+      source.connect(preamp);
+      preamp.connect(analyser);
 
       this.stream = stream;
       this.ctx = ctx;
       this.source = source;
+      this.preamp = preamp;
       this.analyser = analyser;
-      this.buffer = new Float32Array(new ArrayBuffer(2048 * 4));
+      this.buffer = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
       this.permission = 'active';
       this.paused = false;
       this.noteReleasedSinceLastEmit = true;
@@ -215,7 +235,7 @@ export class PianoMicListener {
       callbacks.onTelemetry({
         permission: this.permission,
         errorMessage: denied
-          ? 'Microphone permission was turned off. In iPad Safari, tap the “AA” button in the address bar → Website Settings → Microphone → Allow, or play on the touch keys below.'
+          ? 'Microphone permission was turned off. In iPad Safari, tap “aA” (or the page menu) in the address bar → Website Settings → Microphone → Allow, or play on the touch keys below.'
           : 'Could not open the microphone right now. Check that no other app is using it, or continue with Touch Keys.',
         level: 0,
         detectedMidi: null,
@@ -239,6 +259,14 @@ export class PianoMicListener {
         // ignore
       }
       this.source = null;
+    }
+    if (this.preamp) {
+      try {
+        this.preamp.disconnect();
+      } catch {
+        // ignore
+      }
+      this.preamp = null;
     }
     if (this.stream) {
       this.stream.getTracks().forEach((track) => track.stop());
@@ -270,15 +298,25 @@ export class PianoMicListener {
     if (!this.analyser || !this.buffer || !this.ctx || !this.callbacks) return;
     if (this.paused) return;
 
+    // Auto-resume suspended AudioContext after iPad app switch/lock
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+      return;
+    }
+
     this.analyser.getFloatTimeDomainData(this.buffer);
     const rms = computeRms(this.buffer);
-    this.smoothedLevel = this.smoothedLevel * 0.72 + Math.min(1, rms * 8) * 0.28;
+    const meter = rmsToMeterLevel(rms);
+    this.smoothedLevel = this.smoothedLevel * 0.65 + meter * 0.35;
 
     const now = performance.now();
     const isAboveGate = rms >= this.sensitivity;
 
-    // Detect when the previous piano note decays low enough to allow a fresh re-strike
-    if (rms < this.sensitivity * 0.65 || (this.prevRms > 0 && rms > this.prevRms * 1.65 && rms >= this.sensitivity * 1.15)) {
+    // Detect when previous piano note decays enough (or a new louder strike occurs) for repeated keys
+    if (
+      rms < this.sensitivity * 0.7 ||
+      (this.prevRms > 0 && rms > this.prevRms * 1.5 && rms >= this.sensitivity * 1.1)
+    ) {
       this.noteReleasedSinceLastEmit = true;
     }
 
@@ -298,8 +336,10 @@ export class PianoMicListener {
       return;
     }
 
-    const pitch = detectPitchYIN(this.buffer, this.ctx.sampleRate);
-    if (!pitch || pitch.clarity < 0.72) {
+    // Use a 2048-sample slice centered on the latest audio for snappy latency while keeping low-note coverage
+    const slice = this.buffer.subarray(this.buffer.length - 2048);
+    const pitch = detectPitchYIN(slice, this.ctx.sampleRate);
+    if (!pitch || pitch.clarity < 0.58) {
       this.prevRms = rms;
       this.callbacks.onTelemetry({
         permission: this.permission,
@@ -317,8 +357,8 @@ export class PianoMicListener {
     const nearestMidi = Math.round(midiFloat);
     const cents = Math.round((midiFloat - nearestMidi) * 100);
 
-    // Require pitch to stay within +-38 cents of a piano key
-    if (Math.abs(cents) <= 38) {
+    // Slightly wider window (+-42 cents) accommodates real acoustic piano tuning drift
+    if (Math.abs(cents) <= 42) {
       if (this.recentMidi === nearestMidi) {
         this.stableFrames++;
       } else {
@@ -326,14 +366,14 @@ export class PianoMicListener {
         this.stableFrames = 1;
       }
 
-      const cooldownElapsed = now - this.lastEmittedAt > 260;
+      const cooldownElapsed = now - this.lastEmittedAt > 240;
       const isDifferentNote = nearestMidi !== this.lastEmittedMidi;
       const isReAttackOnSameNote =
         nearestMidi === this.lastEmittedMidi &&
         cooldownElapsed &&
         this.noteReleasedSinceLastEmit;
 
-      // Trigger after ~3 steady frames (~50ms) so transient overtones don't false-fire
+      // Trigger after 3 steady frames (~50ms) so transient overtones don't false-fire
       if (this.stableFrames === 3 && (isDifferentNote || isReAttackOnSameNote)) {
         this.lastEmittedMidi = nearestMidi;
         this.lastEmittedAt = now;

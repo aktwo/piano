@@ -45,12 +45,12 @@ export function SheetMusic({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const grandStaff = useMemo(() => needsBassClef(song), [song]);
 
-  // Visual proportions scale cleanly with Large Notes toggle
-  const lineGap = largeNotes ? 16 : 13;
+  // Balanced default scale so the large piano keyboard stays front and center; Large Notes expands the staff when toggled
+  const lineGap = largeNotes ? 18 : 13;
   const halfStep = lineGap / 2;
-  const stepSpacingBase = largeNotes ? 76 : 62;
-  const clefAreaWidth = largeNotes ? 106 : 94;
-  const topPadding = showFingers ? 58 : 42;
+  const stepSpacingBase = largeNotes ? 84 : 64;
+  const clefAreaWidth = largeNotes ? 118 : 94;
+  const topPadding = showFingers ? (largeNotes ? 66 : 56) : largeNotes ? 48 : 40;
   const trebleTopY = topPadding;
   const trebleBottomY = trebleTopY + lineGap * 4;
   const bassTopY = trebleBottomY + lineGap * 4.4;
@@ -145,8 +145,8 @@ export function SheetMusic({
     return lines;
   }
 
-  const rx = largeNotes ? 8.8 : 7.4;
-  const ry = largeNotes ? 6.4 : 5.4;
+  const rx = largeNotes ? 10 : 7.6;
+  const ry = largeNotes ? 7.2 : 5.5;
 
   return (
     <div
@@ -165,16 +165,16 @@ export function SheetMusic({
         {!completedSong && layout.positions[currentStepIndex] && (
           <g>
             <rect
-              x={layout.positions[currentStepIndex].x - (largeNotes ? 28 : 23)}
+              x={layout.positions[currentStepIndex].x - (largeNotes ? 30 : 24)}
               y={6}
-              width={largeNotes ? 56 : 46}
+              width={largeNotes ? 60 : 48}
               height={svgHeight - 12}
               rx={10}
               fill="#fdecc8"
-              fillOpacity={0.78}
+              fillOpacity={0.8}
               stroke="#d99a43"
-              strokeWidth={1.25}
-              strokeOpacity={0.65}
+              strokeWidth={1.35}
+              strokeOpacity={0.68}
             />
             {/* Downward brass pointer cue — never color-only */}
             <polygon
@@ -444,16 +444,26 @@ export function SheetMusic({
 
               {/* Suggested finger number */}
               {showFingers && step.finger && (
-                <text
-                  x={pos.x}
-                  y={trebleTopY - (isCurrent ? 18 : 22)}
-                  textAnchor="middle"
-                  fontSize={largeNotes ? 14 : 12}
-                  fontWeight={700}
-                  fill={isCurrent ? '#b4650e' : '#7b624b'}
-                >
-                  {step.finger}
-                </text>
+                <g>
+                  {isCurrent && (
+                    <circle
+                      cx={pos.x}
+                      cy={trebleTopY - (largeNotes ? 26 : 22)}
+                      r={largeNotes ? 10.5 : 9}
+                      fill="#b4650e"
+                    />
+                  )}
+                  <text
+                    x={pos.x}
+                    y={trebleTopY - (largeNotes ? 21 : 17.5)}
+                    textAnchor="middle"
+                    fontSize={largeNotes ? 14.5 : 12.5}
+                    fontWeight={700}
+                    fill={isCurrent ? '#fbf6ec' : '#7b624b'}
+                  >
+                    {step.finger}
+                  </text>
+                </g>
               )}
 
               {/* Ledger lines */}
@@ -483,7 +493,7 @@ export function SheetMusic({
                       x={pos.x - rx - 9}
                       y={n.y + 5}
                       textAnchor="middle"
-                      fontSize={largeNotes ? 18 : 15}
+                      fontSize={largeNotes ? 19 : 15}
                       fontWeight={700}
                       fill={noteColor}
                     >
@@ -498,10 +508,15 @@ export function SheetMusic({
                     transform={isWhole ? undefined : `rotate(-18 ${pos.x} ${n.y})`}
                     fill={isHollow ? (isCurrent ? '#fdecc8' : '#fbf6ec') : noteColor}
                     stroke={noteColor}
-                    strokeWidth={isHollow ? (isCurrent ? 2.8 : 2.3) : isCurrent ? 1.5 : 0}
+                    strokeWidth={isHollow ? (isCurrent ? 2.9 : 2.3) : isCurrent ? 1.5 : 0}
                   />
                   {isDotted && (
-                    <circle cx={pos.x + rx + 6} cy={n.y - (n.diatonicFromBottom % 2 === 0 ? 3 : 0)} r={2.4} fill={noteColor} />
+                    <circle
+                      cx={pos.x + rx + 6}
+                      cy={n.y - (n.diatonicFromBottom % 2 === 0 ? 3 : 0)}
+                      r={largeNotes ? 3 : 2.4}
+                      fill={noteColor}
+                    />
                   )}
                 </g>
               ))}
@@ -511,10 +526,10 @@ export function SheetMusic({
                 <g>
                   {isCurrent && (
                     <rect
-                      x={pos.x - (letterLabel.length > 2 ? 22 : 16)}
-                      y={lettersY - (largeNotes ? 19 : 16)}
-                      width={letterLabel.length > 2 ? 44 : 32}
-                      height={largeNotes ? 26 : 22}
+                      x={pos.x - (letterLabel.length > 2 ? 22 : largeNotes ? 19 : 16)}
+                      y={lettersY - (largeNotes ? 20 : 16)}
+                      width={letterLabel.length > 2 ? 44 : largeNotes ? 38 : 32}
+                      height={largeNotes ? 28 : 22}
                       rx={6}
                       fill="#b4650e"
                     />
@@ -523,7 +538,7 @@ export function SheetMusic({
                     x={pos.x}
                     y={lettersY}
                     textAnchor="middle"
-                    fontSize={largeNotes ? (letterLabel.length > 2 ? 14 : 18) : letterLabel.length > 2 ? 12 : 15}
+                    fontSize={largeNotes ? (letterLabel.length > 2 ? 14 : 19) : letterLabel.length > 2 ? 12 : 15}
                     fontWeight={700}
                     fill={isCurrent ? '#fbf6ec' : isPast ? '#286640' : '#2b1e14'}
                   >

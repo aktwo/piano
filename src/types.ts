@@ -48,8 +48,10 @@ export interface UserPreferences {
   activeSongId: string;
   tempoBpm: number;
   inputMode: InputMode;
-  /** Normalized RMS threshold (0.005 to 0.08) for acoustic piano onset detection. */
+  /** Normalized RMS threshold (0.004 to 0.08, post-preamp) for acoustic piano onset detection. */
   micSensitivity: number;
+  /** Enables hardware auto-gain + stronger software preamp for quiet iPad microphones. */
+  micBoost: boolean;
   /** Shrink vertical height of the on-screen keyboard in mic mode so sheet music gets larger. */
   compactKeyboardInMic: boolean;
   showLetters: boolean;

@@ -5,6 +5,8 @@ interface PianoKeyboardProps {
   startMidi: number;
   endMidi: number;
   targetMidis: number[];
+  targetFinger?: number | null;
+  showFingers: boolean;
   matchedMidis: number[];
   hintMidis: number[];
   showKeyLabels: boolean;
@@ -13,6 +15,14 @@ interface PianoKeyboardProps {
   onKeyDown: (midi: number) => void;
   onKeyUp: (midi: number) => void;
 }
+
+const SHORT_FINGER_NAMES: Record<number, string> = {
+  1: 'Thumb',
+  2: 'Index',
+  3: 'Middle',
+  4: 'Ring',
+  5: 'Pinky',
+};
 
 interface WhiteKeyEntry {
   midi: number;
@@ -29,6 +39,8 @@ export function PianoKeyboard({
   startMidi,
   endMidi,
   targetMidis,
+  targetFinger,
+  showFingers,
   matchedMidis,
   hintMidis,
   showKeyLabels,
@@ -98,7 +110,7 @@ export function PianoKeyboard({
 
       <div
         className={`relative w-full select-none overflow-hidden rounded-b-lg bg-[#1c130d] ${
-          compact ? 'h-[118px] sm:h-[136px]' : 'h-[176px] sm:h-[224px] lg:h-[244px]'
+          compact ? 'h-[190px] sm:h-[220px]' : 'h-[260px] sm:h-[320px] lg:h-[360px]'
         }`}
         role="group"
         aria-label="Piano keyboard"
@@ -127,20 +139,43 @@ export function PianoKeyboard({
                 onPointerDown={(e) => handlePointerDown(midi, e)}
                 onPointerUp={releasePointer}
                 onPointerCancel={releasePointer}
-                aria-label={`${info.fullName}${isMiddleC ? ' Middle C' : ''}${isTarget ? ' — next note to play' : ''}`}
-                className={`${keyClass} relative flex-1 h-full border-r border-[#c8b8a1] last:border-r-0 rounded-b-md flex flex-col justify-end items-center pb-2 sm:pb-3 transition-transform duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:z-10 cursor-pointer`}
+                aria-label={`${info.fullName}${isMiddleC ? ' Middle C' : ''}${isTarget ? ` — next note to play${showFingers && targetFinger ? `, suggested finger ${targetFinger} (${SHORT_FINGER_NAMES[targetFinger] || ''})` : ''}` : ''}`}
+                className={`${keyClass} relative flex-1 h-full border-r border-[#c8b8a1] last:border-r-0 rounded-b-md flex flex-col justify-end items-center pb-3 sm:pb-4 transition-transform duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:z-10 cursor-pointer`}
               >
                 {isTarget && (
-                  <span
-                    className={`mb-1 inline-flex items-center justify-center rounded-full bg-accent text-parchment font-bold leading-none ${
-                      compact ? 'h-4 w-4 text-[10px]' : 'h-5 px-1.5 text-[10px]'
-                    }`}
-                  >
-                    {compact ? '↓' : 'Play'}
-                  </span>
+                  <div className="mb-2 sm:mb-3 flex flex-col items-center gap-1 leading-none">
+                    {showFingers && targetFinger ? (
+                      <>
+                        <span
+                          className={`inline-flex items-center justify-center rounded-full bg-accent text-parchment font-bold shadow-md ${
+                            compact
+                              ? 'h-8 w-8 sm:h-9 sm:w-9 text-base sm:text-lg'
+                              : whiteCount > 18
+                                ? 'h-8 w-8 text-base'
+                                : 'h-11 w-11 sm:h-12 sm:w-12 text-xl sm:text-2xl'
+                          }`}
+                        >
+                          {targetFinger}
+                        </span>
+                        {SHORT_FINGER_NAMES[targetFinger] && whiteCount <= 18 && (
+                          <span className="text-[11px] sm:text-xs font-bold text-accent-hover leading-tight whitespace-nowrap">
+                            {SHORT_FINGER_NAMES[targetFinger]}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span
+                        className={`inline-flex items-center justify-center rounded-full bg-accent text-parchment font-bold leading-none ${
+                          compact ? 'h-6 px-2 text-xs' : 'h-7 px-2.5 text-xs'
+                        }`}
+                      >
+                        Play
+                      </span>
+                    )}
+                  </div>
                 )}
                 {isMatched && !isTarget && (
-                  <span className="mb-1 text-[11px] font-bold text-success leading-none" aria-hidden="true">
+                  <span className="mb-2 text-sm font-bold text-success leading-none" aria-hidden="true">
                     ✓
                   </span>
                 )}
@@ -148,18 +183,18 @@ export function PianoKeyboard({
                   <div className="flex flex-col items-center leading-none">
                     <span
                       className={`font-bold ${
-                        whiteCount > 18 ? 'text-[11px] sm:text-sm' : 'text-sm sm:text-lg'
+                        whiteCount > 18 ? 'text-sm sm:text-lg' : 'text-lg sm:text-2xl lg:text-3xl'
                       } ${isTarget ? 'text-accent-hover' : isMiddleC ? 'text-felt' : 'text-ink'}`}
                     >
                       {info.label}
                     </span>
-                    {isMiddleC && !compact && (
-                      <span className="mt-1 text-[9px] sm:text-[10px] font-semibold text-felt tracking-tight whitespace-nowrap">
+                    {isMiddleC && (
+                      <span className="mt-1 text-[10px] sm:text-xs font-bold text-felt tracking-tight whitespace-nowrap">
                         Mid C
                       </span>
                     )}
-                    {!isMiddleC && !compact && info.label === 'C' && (
-                      <span className="mt-1 text-[9px] font-medium text-ink-faint tabular-nums">
+                    {!isMiddleC && info.label === 'C' && (
+                      <span className="mt-1 text-[10px] sm:text-xs font-medium text-ink-faint tabular-nums">
                         C{info.octave}
                       </span>
                     )}
@@ -198,16 +233,26 @@ export function PianoKeyboard({
                 left: `${leftPercent}%`,
                 width: `${blackWidthPercent}%`,
               }}
-              aria-label={`${info.fullName}${isTarget ? ' — next note to play' : ''}`}
-              className={`${keyClass} absolute top-0 z-10 h-[59%] rounded-b-md flex flex-col justify-end items-center pb-1.5 sm:pb-2 transition-transform duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-soft cursor-pointer`}
+              aria-label={`${info.fullName}${isTarget ? ` — next note to play${showFingers && targetFinger ? `, suggested finger ${targetFinger}` : ''}` : ''}`}
+              className={`${keyClass} absolute top-0 z-10 h-[58%] rounded-b-md flex flex-col justify-end items-center pb-2 sm:pb-3 transition-transform duration-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-soft cursor-pointer`}
             >
               {isTarget && (
-                <span className="mb-1 text-[10px] font-bold text-accent-soft leading-none" aria-hidden="true">
-                  ↓
-                </span>
+                showFingers && targetFinger ? (
+                  <span
+                    className={`mb-1.5 inline-flex items-center justify-center rounded-full bg-accent-soft text-accent-hover font-bold leading-none shadow-sm ${
+                      compact ? 'h-6 w-6 text-xs' : 'h-8 w-8 text-base'
+                    }`}
+                  >
+                    {targetFinger}
+                  </span>
+                ) : (
+                  <span className="mb-1.5 text-xs font-bold text-accent-soft leading-none" aria-hidden="true">
+                    ↓
+                  </span>
+                )
               )}
               {(showKeyLabels && (isTarget || whiteCount <= 16)) && (
-                <span className="text-[9px] sm:text-[10px] font-semibold text-parchment/85 leading-none">
+                <span className="text-[11px] sm:text-sm font-semibold text-parchment/90 leading-none">
                   {info.label}
                 </span>
               )}
