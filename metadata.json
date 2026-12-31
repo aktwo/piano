@@ -1,0 +1,6 @@
+{
+  "name": "Parlor Piano",
+  "description": "A warm, grandparent-friendly piano learning companion with traditional sheet music, letter notes, real piano microphone listening, and MIDI/MusicXML import.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
