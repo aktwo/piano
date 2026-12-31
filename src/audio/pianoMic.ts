@@ -57,7 +57,7 @@ function detectPitchYIN(buffer: Float32Array, sampleRate: number, minFreq = 65, 
         bestLag = lag;
       }
     }
-    if (minVal > 0.42 || bestLag === -1) return null;
+    if (minVal > 0.52 || bestLag === -1) return null;
   }
 
   // Parabolic interpolation around bestLag for sub-sample frequency precision
@@ -92,7 +92,7 @@ function computeRms(buffer: Float32Array): number {
 
 /** Converts preamp-scaled RMS (0..1) into a perceptual 0..1 meter position. */
 export function rmsToMeterLevel(rms: number): number {
-  return Math.min(1, Math.sqrt(Math.max(0, rms)) * 2.15);
+  return Math.min(1, Math.sqrt(Math.max(0, rms)) * 2.5);
 }
 
 export interface PianoMicCallbacks {
@@ -112,8 +112,8 @@ export class PianoMicListener {
 
   private permission: MicPermissionState = 'idle';
   private paused = false;
-  private sensitivity = 0.015;
-  private boostGain = 4.0;
+  private sensitivity = 0.008;
+  private boostGain = 12.0;
 
   // Stability + onset tracking to avoid double-triggering & handle repeated keys (e.g. C -> C)
   private recentMidi: number | null = null;
@@ -125,7 +125,7 @@ export class PianoMicListener {
   private smoothedLevel = 0;
 
   public setSensitivity(threshold: number): void {
-    this.sensitivity = Math.max(0.004, Math.min(0.12, threshold));
+    this.sensitivity = Math.max(0.001, Math.min(0.12, threshold));
   }
 
   public setPaused(paused: boolean): void {
@@ -153,7 +153,7 @@ export class PianoMicListener {
   ): Promise<boolean> {
     this.callbacks = callbacks;
     this.sensitivity = initialSensitivity;
-    this.boostGain = options?.preampGain ?? 4.0;
+    this.boostGain = options?.preampGain ?? 12.0;
 
     if (typeof window === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       this.permission = 'unsupported';
@@ -339,7 +339,7 @@ export class PianoMicListener {
     // Use a 2048-sample slice centered on the latest audio for snappy latency while keeping low-note coverage
     const slice = this.buffer.subarray(this.buffer.length - 2048);
     const pitch = detectPitchYIN(slice, this.ctx.sampleRate);
-    if (!pitch || pitch.clarity < 0.58) {
+    if (!pitch || pitch.clarity < 0.46) {
       this.prevRms = rms;
       this.callbacks.onTelemetry({
         permission: this.permission,
@@ -357,8 +357,8 @@ export class PianoMicListener {
     const nearestMidi = Math.round(midiFloat);
     const cents = Math.round((midiFloat - nearestMidi) * 100);
 
-    // Slightly wider window (+-42 cents) accommodates real acoustic piano tuning drift
-    if (Math.abs(cents) <= 42) {
+    // Slightly wider window (+-44 cents) accommodates real acoustic piano tuning drift
+    if (Math.abs(cents) <= 44) {
       if (this.recentMidi === nearestMidi) {
         this.stableFrames++;
       } else {
@@ -366,15 +366,15 @@ export class PianoMicListener {
         this.stableFrames = 1;
       }
 
-      const cooldownElapsed = now - this.lastEmittedAt > 240;
+      const cooldownElapsed = now - this.lastEmittedAt > 220;
       const isDifferentNote = nearestMidi !== this.lastEmittedMidi;
       const isReAttackOnSameNote =
         nearestMidi === this.lastEmittedMidi &&
         cooldownElapsed &&
         this.noteReleasedSinceLastEmit;
 
-      // Trigger after 3 steady frames (~50ms) so transient overtones don't false-fire
-      if (this.stableFrames === 3 && (isDifferentNote || isReAttackOnSameNote)) {
+      // Trigger after 2 steady frames (~33ms) so gentle or fast notes register effortlessly
+      if (this.stableFrames === 2 && (isDifferentNote || isReAttackOnSameNote)) {
         this.lastEmittedMidi = nearestMidi;
         this.lastEmittedAt = now;
         this.noteReleasedSinceLastEmit = false;

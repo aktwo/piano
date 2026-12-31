@@ -10,7 +10,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   activeSongId: 'builtin-twinkle-twinkle',
   tempoBpm: 80,
   inputMode: 'touch',
-  micSensitivity: 0.015,
+  micSensitivity: 0.008,
   micBoost: true,
   compactKeyboardInMic: false,
   showLetters: true,
@@ -81,7 +81,7 @@ export function loadPreferences(): UserPreferences {
         ? stored.tempoBpm
         : DEFAULT_PREFERENCES.tempoBpm,
     micSensitivity:
-      typeof stored.micSensitivity === 'number' && stored.micSensitivity >= 0.004 && stored.micSensitivity <= 0.1
+      typeof stored.micSensitivity === 'number' && stored.micSensitivity >= 0.001 && stored.micSensitivity <= 0.1
         ? stored.micSensitivity
         : DEFAULT_PREFERENCES.micSensitivity,
     micBoost: typeof stored.micBoost === 'boolean' ? stored.micBoost : DEFAULT_PREFERENCES.micBoost,

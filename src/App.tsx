@@ -323,7 +323,7 @@ export default function App() {
       prefs.micSensitivity,
       {
         allowAutoGain: prefs.micBoost,
-        preampGain: prefs.micBoost ? 5.5 : 2.5,
+        preampGain: prefs.micBoost ? 12.0 : 4.5,
       }
     );
 
@@ -1023,15 +1023,15 @@ export default function App() {
                         <input
                           id="mic-sens"
                           type="range"
-                          min={0.004}
-                          max={0.08}
-                          step={0.002}
-                          value={0.084 - prefs.micSensitivity}
+                          min={0.001}
+                          max={0.06}
+                          step={0.001}
+                          value={0.061 - Math.min(0.06, Math.max(0.001, prefs.micSensitivity))}
                           onChange={(e) => {
                             const inverted = Number(e.target.value);
                             setPrefs((p) => ({
                               ...p,
-                              micSensitivity: Math.max(0.004, Math.min(0.08, 0.084 - inverted)),
+                              micSensitivity: Math.max(0.001, Math.min(0.06, 0.061 - inverted)),
                             }));
                           }}
                           className="parlor-slider w-24"
@@ -1066,7 +1066,7 @@ export default function App() {
                               prefs.micSensitivity,
                               {
                                 allowAutoGain: prefs.micBoost,
-                                preampGain: prefs.micBoost ? 5.5 : 2.5,
+                                preampGain: prefs.micBoost ? 12.0 : 4.5,
                               }
                             );
                           }}
